@@ -1,0 +1,6 @@
+{
+  "name": "Dr Balo Haoussa Médical",
+  "description": "Plateforme éducative pour former les professionnels et futurs professionnels de santé à communiquer en haoussa nigérien avec leurs patients. Parler sa langue, comprendre le patient, mieux le soigner.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

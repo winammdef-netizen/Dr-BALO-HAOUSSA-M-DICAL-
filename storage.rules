@@ -1,0 +1,45 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'winammdef@gmail.com' && request.auth.token.email_verified == true)
+        || firestore.exists(/databases/ai-studio-c2f0af5f-bfae-49f3-9016-337dbcb6aa50/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Audios natifs masculin/féminin (haoussa nigérien)
+    match /audios/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && request.resource.size <= 25 * 1024 * 1024;
+      allow delete: if isAdmin();
+    }
+
+    // Vidéos pédagogiques et de formation réelles (accès réservé acheteurs + admin)
+    match /videos/{videoId}/{fileName} {
+      allow read: if isAdmin() || (
+        isSignedIn() &&
+        firestore.exists(/databases/ai-studio-c2f0af5f-bfae-49f3-9016-337dbcb6aa50/documents/videoPurchases/$(request.auth.uid + '_' + videoId))
+      );
+      allow create, update: if isAdmin() && request.resource.size <= 150 * 1024 * 1024;
+      allow delete: if isAdmin();
+    }
+
+    // Illustrations pédagogiques, couvertures vidéo et logo officiel
+    match /illustrations/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if isAdmin() && request.resource.size <= 8 * 1024 * 1024;
+      allow delete: if isAdmin();
+    }
+
+    // Refus par défaut
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

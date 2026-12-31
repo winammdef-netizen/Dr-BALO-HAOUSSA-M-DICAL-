@@ -1,0 +1,652 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Filet de sécurité global : refus par défaut
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Helpers globaux sécurisés ----
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 140 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Vérification stricte côté serveur de l'administrateur officiel (email vérifié obligatoire)
+    function isVerifiedAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email == 'winammdef@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isVerifiedAdminEmail()
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ---- Validation Blueprints Phase 1 & champs optionnels Phase 3 ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'firstName', 'lastName', 'role', 'verified', 'hasAvatar',
+          'currentLevel', 'progressPercent', 'coins', 'completedLessonsCount',
+          'passedLevelExamsCount', 'completedSimulationsCount', 'badgesCount',
+          'certificatesCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'firstName', 'lastName', 'bio', 'profession', 'city',
+          'whatsapp', 'hausaLevel', 'role', 'verified', 'hasAvatar',
+          'currentLevel', 'progressPercent', 'coins', 'completedLessonsCount',
+          'passedLevelExamsCount', 'completedSimulationsCount', 'badgesCount',
+          'certificatesCount', 'honorBadgeAwarded', 'suspended', 'lastTxId', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 180
+        && data.firstName is string && data.firstName.size() <= 80
+        && data.lastName is string && data.lastName.size() <= 80
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 400))
+        && (!('profession' in data) || (data.profession is string && data.profession.size() <= 100))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 100))
+        && (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 30))
+        && (!('hausaLevel' in data) || data.hausaLevel in ['debutant', 'intermediaire', 'avance'])
+        && (!('honorBadgeAwarded' in data) || data.honorBadgeAwarded is bool)
+        && (!('suspended' in data) || data.suspended is bool)
+        && (!('lastTxId' in data) || (data.lastTxId is string && data.lastTxId.size() <= 140))
+        && data.role in ['APPRENANT', 'ADMINISTRATEUR']
+        && data.verified is bool
+        && data.hasAvatar is bool
+        && data.currentLevel is number && data.currentLevel >= 1 && data.currentLevel <= 6
+        && data.progressPercent is number && data.progressPercent >= 0 && data.progressPercent <= 100
+        && data.coins is number && data.coins >= 0
+        && data.completedLessonsCount is number && data.completedLessonsCount >= 0 && data.completedLessonsCount <= 48
+        && data.passedLevelExamsCount is number && data.passedLevelExamsCount >= 0 && data.passedLevelExamsCount <= 6
+        && data.completedSimulationsCount is number && data.completedSimulationsCount >= 0
+        && data.badgesCount is number && data.badgesCount >= 0
+        && data.certificatesCount is number && data.certificatesCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'notifLessonReminders', 'notifNewContent', 'notifExamResults',
+          'autoPlayAudio', 'audioSpeed', 'dailyReminderTime', 'theme',
+          'textSize', 'interfaceLanguage', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'notifLessonReminders', 'notifNewContent', 'notifExamResults',
+          'autoPlayAudio', 'audioSpeed', 'dailyReminderTime', 'theme',
+          'textSize', 'interfaceLanguage', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.notifLessonReminders is bool
+        && data.notifNewContent is bool
+        && data.notifExamResults is bool
+        && data.autoPlayAudio is bool
+        && data.audioSpeed in ['lente', 'normale', 'rapide']
+        && data.dailyReminderTime is string && data.dailyReminderTime.matches('^[0-2][0-9]:[0-5][0-9]$')
+        && data.theme in ['light', 'dark']
+        && data.textSize in ['small', 'normal', 'large']
+        && data.interfaceLanguage == 'fr'
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserAvatar(data, userId) {
+      return data.keys().hasAll(['uid', 'photoData', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'photoData', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.photoData is string
+        && data.photoData.size() > 0
+        && data.photoData.size() <= 350000
+        && data.photoData.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'grantedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidSiteAsset(data, assetKey) {
+      return data.keys().hasAll(['assetKey', 'photoData', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['assetKey', 'photoData', 'updatedBy', 'updatedAt'])
+        && data.assetKey is string && data.assetKey == assetKey && isValidId(data.assetKey)
+        && data.photoData is string
+        && data.photoData.size() > 0
+        && data.photoData.size() <= 350000
+        && data.photoData.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Validation Blueprints Phase 2 ----
+    function isValidExamConfig(data) {
+      return data.keys().hasAll(['levelNumber', 'passingScore', 'coinReward', 'updatedAt'])
+        && data.keys().hasOnly(['levelNumber', 'passingScore', 'coinReward', 'updatedBy', 'updatedAt'])
+        && data.levelNumber is number && data.levelNumber >= 1 && data.levelNumber <= 6
+        && data.passingScore is number && data.passingScore >= 10 && data.passingScore <= 20
+        && data.coinReward is number && data.coinReward >= 0 && data.coinReward <= 5000
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCurriculumLessonMeta(data, lessonId) {
+      return data.keys().hasAll(['lessonId', 'levelNumber', 'order', 'title', 'validationStatus', 'updatedAt'])
+        && data.keys().hasOnly(['lessonId', 'levelNumber', 'order', 'title', 'validationStatus', 'validatorName', 'validatedAt', 'updatedAt'])
+        && data.lessonId is string && data.lessonId == lessonId && isValidId(data.lessonId)
+        && data.levelNumber is number && data.levelNumber >= 1 && data.levelNumber <= 6
+        && data.order is number && data.order >= 1 && data.order <= 8
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 180
+        && data.validationStatus in ['brouillon', 'a_verifier', 'valide', 'publie']
+        && (!('validatorName' in data) || data.validatorName == null || (data.validatorName is string && data.validatorName.size() <= 120))
+        && (!('validatedAt' in data) || data.validatedAt == null || (data.validatedAt is string && data.validatedAt.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLessonProgress(data, userId, lessonId) {
+      return data.keys().hasAll([
+          'uid', 'lessonId', 'levelNumber', 'lessonOrder', 'started',
+          'completed', 'exercisesDoneCount', 'bestQuizScoreOutOf20', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'lessonId', 'levelNumber', 'lessonOrder', 'started',
+          'completed', 'exercisesDoneCount', 'bestQuizScoreOutOf20', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.lessonId is string && data.lessonId == lessonId && isValidId(data.lessonId)
+        && data.levelNumber is number && data.levelNumber >= 1 && data.levelNumber <= 6
+        && data.lessonOrder is number && data.lessonOrder >= 1 && data.lessonOrder <= 8
+        && data.started is bool
+        && data.completed is bool
+        && data.exercisesDoneCount is number && data.exercisesDoneCount >= 0 && data.exercisesDoneCount <= 50
+        && data.bestQuizScoreOutOf20 is number && data.bestQuizScoreOutOf20 >= 0 && data.bestQuizScoreOutOf20 <= 20
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExerciseAttempt(data) {
+      return data.keys().hasAll([
+          'userId', 'lessonId', 'levelNumber', 'exerciseId',
+          'exerciseType', 'isCorrect', 'submittedAnswer', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'lessonId', 'levelNumber', 'exerciseId',
+          'exerciseType', 'isCorrect', 'submittedAnswer', 'createdAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.lessonId is string && isValidId(data.lessonId)
+        && data.levelNumber is number && data.levelNumber >= 1 && data.levelNumber <= 6
+        && data.exerciseId is string && isValidId(data.exerciseId)
+        && data.exerciseType in [
+          'qcm', 'association', 'completion', 'traduction', 'reconnaissance',
+          'comprehension_dialogue', 'ecoute_audio', 'ordre_conversation', 'vocabulaire_approprie'
+        ]
+        && data.isCorrect is bool
+        && data.submittedAnswer is string && data.submittedAnswer.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function getLevelPassingScore(levelNumber) {
+      return levelNumber == 1
+        ? (exists(/databases/$(database)/documents/examConfigs/level_1) ? get(/databases/$(database)/documents/examConfigs/level_1).data.passingScore : 14)
+        : levelNumber == 2
+          ? (exists(/databases/$(database)/documents/examConfigs/level_2) ? get(/databases/$(database)/documents/examConfigs/level_2).data.passingScore : 14)
+          : levelNumber == 3
+            ? (exists(/databases/$(database)/documents/examConfigs/level_3) ? get(/databases/$(database)/documents/examConfigs/level_3).data.passingScore : 14)
+            : levelNumber == 4
+              ? (exists(/databases/$(database)/documents/examConfigs/level_4) ? get(/databases/$(database)/documents/examConfigs/level_4).data.passingScore : 14)
+              : levelNumber == 5
+                ? (exists(/databases/$(database)/documents/examConfigs/level_5) ? get(/databases/$(database)/documents/examConfigs/level_5).data.passingScore : 14)
+                : (exists(/databases/$(database)/documents/examConfigs/level_6) ? get(/databases/$(database)/documents/examConfigs/level_6).data.passingScore : 15);
+    }
+
+    function isValidExamAttempt(data) {
+      return data.keys().hasAll([
+          'userId', 'type', 'levelNumber', 'scoreOutOf20', 'correctCount',
+          'totalQuestions', 'passingThreshold', 'passed', 'weakDomains', 'submittedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'type', 'levelNumber', 'scoreOutOf20', 'correctCount',
+          'totalQuestions', 'passingThreshold', 'passed', 'weakDomains', 'submittedAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.type in ['niveau', 'final']
+        && data.levelNumber is number && data.levelNumber >= 1 && data.levelNumber <= 6
+        && data.totalQuestions is number && data.totalQuestions >= 5 && data.totalQuestions <= 40
+        && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= data.totalQuestions
+        && data.scoreOutOf20 is number && data.scoreOutOf20 >= 0 && data.scoreOutOf20 <= 20
+        && data.passingThreshold is number && data.passingThreshold == getLevelPassingScore(data.levelNumber)
+        && data.passed is bool && data.passed == (data.scoreOutOf20 >= data.passingThreshold)
+        && data.weakDomains is list && data.weakDomains.size() <= 10
+        && (data.weakDomains.size() == 0 || data.weakDomains[0] is string)
+        && data.submittedAt is timestamp;
+    }
+
+    function isValidLevelUnlock(data, userId) {
+      return data.keys().hasAll(['uid', 'levelNumber', 'unlockAttemptId', 'unlockedAt'])
+        && data.keys().hasOnly(['uid', 'levelNumber', 'unlockAttemptId', 'unlockedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.levelNumber is number && data.levelNumber >= 1 && data.levelNumber <= 6
+        && data.unlockAttemptId is string && isValidId(data.unlockAttemptId)
+        && data.unlockedAt is timestamp;
+    }
+
+    // ---- Validation Blueprints Phase 3 ----
+    function getRewardAmountForType(rewardType) {
+      return exists(/databases/$(database)/documents/rewardConfigs/default)
+        ? (
+            rewardType == 'lesson' ? get(/databases/$(database)/documents/rewardConfigs/default).data.lessonCompleted
+            : rewardType == 'exercise' ? get(/databases/$(database)/documents/rewardConfigs/default).data.exerciseCompleted
+            : rewardType == 'level_exam' ? get(/databases/$(database)/documents/rewardConfigs/default).data.levelExamPassed
+            : rewardType == 'level_complete' ? get(/databases/$(database)/documents/rewardConfigs/default).data.levelCompleted
+            : rewardType == 'simulation' ? get(/databases/$(database)/documents/rewardConfigs/default).data.simulationCompleted
+            : rewardType == 'final_exam' ? get(/databases/$(database)/documents/rewardConfigs/default).data.finalExamPassed
+            : get(/databases/$(database)/documents/rewardConfigs/default).data.level30BlueBadge
+          )
+        : (
+            rewardType == 'lesson' ? 10
+            : rewardType == 'exercise' ? 15
+            : rewardType == 'level_exam' ? 25
+            : rewardType == 'level_complete' ? 100
+            : rewardType == 'simulation' ? 50
+            : rewardType == 'final_exam' ? 1000
+            : 100
+          );
+    }
+
+    function isValidRewardConfig(data) {
+      return data.keys().hasAll([
+          'id', 'lessonCompleted', 'exerciseCompleted', 'levelExamPassed',
+          'levelCompleted', 'simulationCompleted', 'finalExamPassed',
+          'level30BlueBadge', 'updatedAt'
+        ])
+        && data.id == 'default'
+        && data.lessonCompleted is number && data.lessonCompleted >= 0 && data.lessonCompleted <= 10000
+        && data.exerciseCompleted is number && data.exerciseCompleted >= 0 && data.exerciseCompleted <= 10000
+        && data.levelExamPassed is number && data.levelExamPassed >= 0 && data.levelExamPassed <= 10000
+        && data.levelCompleted is number && data.levelCompleted >= 0 && data.levelCompleted <= 10000
+        && data.simulationCompleted is number && data.simulationCompleted >= 0 && data.simulationCompleted <= 10000
+        && data.finalExamPassed is number && data.finalExamPassed >= 0 && data.finalExamPassed <= 50000
+        && data.level30BlueBadge is number && data.level30BlueBadge >= 0 && data.level30BlueBadge <= 10000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRewardClaim(data, claimId) {
+      return data.keys().hasAll(['userId', 'rewardType', 'rewardKey', 'amount', 'claimedAt'])
+        && data.keys().hasOnly(['userId', 'rewardType', 'rewardKey', 'amount', 'claimedAt'])
+        && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.rewardType in ['lesson', 'exercise', 'level_exam', 'level_complete', 'simulation', 'final_exam', 'blue_badge_30']
+        && data.rewardKey is string && isValidId(data.rewardKey)
+        && claimId == (data.userId + '_' + data.rewardKey)
+        && data.amount is number && data.amount == getRewardAmountForType(data.rewardType)
+        && data.claimedAt == request.time;
+    }
+
+    function isValidVideoCatalogItem(data, videoId) {
+      return data.keys().hasAll([
+          'id', 'title', 'description', 'category', 'levelNumber',
+          'durationMinutes', 'priceCoins', 'thumbnailUrl', 'allowDownload', 'updatedAt'
+        ])
+        && data.id == videoId && isValidId(data.id)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.description is string && data.description.size() <= 1000
+        && data.category in ['animee', 'reelle']
+        && data.levelNumber is number && data.levelNumber >= 1 && data.levelNumber <= 6
+        && data.durationMinutes is number && data.durationMinutes >= 1 && data.durationMinutes <= 300
+        && data.priceCoins is number && data.priceCoins >= 0 && data.priceCoins <= 50000
+        && data.thumbnailUrl is string && data.thumbnailUrl.size() <= 500
+        && data.allowDownload is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVideoPurchase(data, purchaseId) {
+      return data.keys().hasAll(['userId', 'videoId', 'videoTitle', 'price', 'purchasedAt'])
+        && data.keys().hasOnly(['userId', 'videoId', 'videoTitle', 'price', 'purchasedAt'])
+        && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.videoId is string && isValidId(data.videoId)
+        && purchaseId == (data.userId + '_' + data.videoId)
+        && data.videoTitle is string && data.videoTitle.size() <= 160
+        && data.price is number && data.price >= 0 && data.price <= 50000
+        && (
+          (exists(/databases/$(database)/documents/videoCatalog/$(data.videoId))
+            && data.price == get(/databases/$(database)/documents/videoCatalog/$(data.videoId)).data.priceCoins)
+          || isAdmin()
+        )
+        && data.purchasedAt == request.time;
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll(['userId', 'type', 'amount', 'balanceAfter', 'reason', 'createdAt'])
+        && data.userId is string && isValidId(data.userId)
+        && data.type in ['admin_init', 'reward_auto', 'distribution_in', 'distribution_out', 'video_purchase']
+        && data.amount is number
+        && data.balanceAfter is number && data.balanceAfter >= 0
+        && data.reason is string && data.reason.size() > 0 && data.reason.size() <= 300
+        && data.createdAt == request.time;
+    }
+
+    function isValidFinalExamEligibility(userId) {
+      let u = get(/databases/$(database)/documents/users/$(userId)).data;
+      return u.completedLessonsCount >= 48
+        && u.passedLevelExamsCount >= 6
+        && u.completedSimulationsCount >= 6;
+    }
+
+    // ---- Phase 1 Collections ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().hasAvatar == false
+        && incoming().currentLevel == 1
+        && incoming().progressPercent == 0
+        && incoming().completedLessonsCount == 0
+        && incoming().passedLevelExamsCount == 0
+        && incoming().completedSimulationsCount == 0
+        && incoming().badgesCount == 0
+        && incoming().certificatesCount == 0
+        && (
+          (incoming().role == 'APPRENANT' && incoming().coins == 0 && incoming().verified == false)
+          || (incoming().role == 'ADMINISTRATEUR' && isAdmin())
+        );
+
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Administrateur : gestion complète (distribution, badge bleu, crédit initial 1M unique)
+          isAdmin()
+          ||
+          // Apprenant : champs de profil personnels uniquement (bloqué si suspendu)
+          (isOwner(userId)
+            && existing().get('suspended', false) == false
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'firstName', 'lastName', 'bio', 'profession', 'city',
+              'whatsapp', 'hausaLevel', 'hasAvatar', 'updatedAt'
+            ])
+          )
+          ||
+          // Apprenant : gain de pièces atomique UNIQUEMENT adossé à une preuve rewardClaims nouvellement créée
+          (isOwner(userId)
+            && 'lastTxId' in incoming()
+            && !exists(/databases/$(database)/documents/rewardClaims/$(incoming().lastTxId))
+            && existsAfter(/databases/$(database)/documents/rewardClaims/$(incoming().lastTxId))
+            && getAfter(/databases/$(database)/documents/rewardClaims/$(incoming().lastTxId)).data.userId == userId
+            && incoming().coins == existing().coins + getAfter(/databases/$(database)/documents/rewardClaims/$(incoming().lastTxId)).data.amount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'coins', 'lastTxId', 'currentLevel', 'progressPercent',
+              'completedLessonsCount', 'passedLevelExamsCount',
+              'completedSimulationsCount', 'verified', 'badgesCount',
+              'certificatesCount', 'honorBadgeAwarded', 'updatedAt'
+            ])
+          )
+          ||
+          // Apprenant : débit atomique pour achat vidéo UNIQUEMENT adossé à videoPurchases nouvellement créé
+          (isOwner(userId)
+            && 'lastTxId' in incoming()
+            && !exists(/databases/$(database)/documents/videoPurchases/$(incoming().lastTxId))
+            && existsAfter(/databases/$(database)/documents/videoPurchases/$(incoming().lastTxId))
+            && getAfter(/databases/$(database)/documents/videoPurchases/$(incoming().lastTxId)).data.userId == userId
+            && incoming().coins >= 0
+            && incoming().coins == existing().coins - getAfter(/databases/$(database)/documents/videoPurchases/$(incoming().lastTxId)).data.price
+            && incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'lastTxId', 'updatedAt'])
+          )
+          ||
+          // Apprenant : synchronisation des compteurs de progression (monotones, jamais de pièces modifiées)
+          (isOwner(userId)
+            && incoming().coins == existing().coins
+            && incoming().completedLessonsCount >= existing().completedLessonsCount
+            && incoming().passedLevelExamsCount >= existing().passedLevelExamsCount
+            && incoming().completedSimulationsCount >= existing().completedSimulationsCount
+            && incoming().progressPercent >= existing().progressPercent
+            && incoming().currentLevel >= existing().currentLevel
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'currentLevel', 'progressPercent', 'completedLessonsCount',
+              'passedLevelExamsCount', 'completedSimulationsCount', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /userSettings/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserSettings(incoming(), userId) && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUserSettings(incoming(), userId) && incoming().uid == existing().uid && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /userAvatars/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserAvatar(incoming(), userId) && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUserAvatar(incoming(), userId) && incoming().uid == existing().uid && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) && isVerifiedAdminEmail() && isValidAdminRecord(incoming(), userId) && incoming().grantedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /siteAssets/{assetKey} {
+      allow get: if isValidId(assetKey) && assetKey == 'founderPhoto';
+      allow list: if false;
+      allow create, update: if isValidId(assetKey) && isAdmin() && isValidSiteAsset(incoming(), assetKey) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(assetKey) && isAdmin();
+    }
+
+    // ---- Phase 2 Collections ----
+    match /examConfigs/{levelId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(levelId) && isAdmin() && isValidExamConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /curriculumLessons/{lessonId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(lessonId) && isAdmin() && incoming().lessonId == lessonId && incoming().updatedAt == request.time;
+      allow delete: if isValidId(lessonId) && isAdmin();
+    }
+
+    match /lessonProgress/{userId}/items/{lessonId} {
+      allow get: if isValidId(userId) && isValidId(lessonId) && (isOwner(userId) || isAdmin());
+      allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isValidId(userId) && isValidId(lessonId) && isOwner(userId) && isValidLessonProgress(incoming(), userId, lessonId) && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidId(lessonId) && isValidLessonProgress(incoming(), userId, lessonId) && incoming().uid == existing().uid && incoming().lessonId == existing().lessonId && incoming().levelNumber == existing().levelNumber && incoming().lessonOrder == existing().lessonOrder && incoming().updatedAt == request.time && (
+        isAdmin() || (
+          isOwner(userId)
+          && (!existing().completed || incoming().completed == true)
+          && incoming().bestQuizScoreOutOf20 >= existing().bestQuizScoreOutOf20
+          && incoming().exercisesDoneCount >= existing().exercisesDoneCount
+          && incoming().diff(existing()).affectedKeys().hasOnly(['started', 'completed', 'exercisesDoneCount', 'bestQuizScoreOutOf20', 'updatedAt'])
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /exerciseAttempts/{attemptId} {
+      allow get: if isValidId(attemptId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(attemptId) && isSignedIn() && isValidExerciseAttempt(incoming()) && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /examAttempts/{attemptId} {
+      allow get: if isValidId(attemptId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(attemptId) && isSignedIn() && isValidExamAttempt(incoming()) && incoming().submittedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /levelUnlocks/{userId}/levels/{levelId} {
+      allow get: if isValidId(userId) && isValidId(levelId) && (isOwner(userId) || isAdmin());
+      allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isValidId(userId) && isValidId(levelId) && isOwner(userId) && isValidLevelUnlock(incoming(), userId) && incoming().unlockedAt == request.time && (
+        incoming().levelNumber == 1
+        || (
+          incoming().levelNumber >= 2 && incoming().levelNumber <= 6
+          && exists(/databases/$(database)/documents/examAttempts/$(incoming().unlockAttemptId))
+          && get(/databases/$(database)/documents/examAttempts/$(incoming().unlockAttemptId)).data.userId == userId
+          && get(/databases/$(database)/documents/examAttempts/$(incoming().unlockAttemptId)).data.levelNumber == incoming().levelNumber - 1
+          && get(/databases/$(database)/documents/examAttempts/$(incoming().unlockAttemptId)).data.passed == true
+        )
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- Phase 3 Collections ----
+    match /simulationAttempts/{attemptId} {
+      allow get: if isValidId(attemptId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(attemptId)
+        && isSignedIn()
+        && incoming().userId == request.auth.uid
+        && incoming().scoreOutOf20 is number && incoming().scoreOutOf20 >= 0 && incoming().scoreOutOf20 <= 20
+        && incoming().passed is bool
+        && incoming().submittedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /videoCatalog/{videoId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(videoId) && isAdmin() && isValidVideoCatalogItem(incoming(), videoId) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /videoPurchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(purchaseId) && isSignedIn() && !exists(/databases/$(database)/documents/videoPurchases/$(purchaseId)) && isValidVideoPurchase(incoming(), purchaseId);
+      allow update, delete: if false;
+    }
+
+    match /walletTransactions/{txId} {
+      allow get: if isValidId(txId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(txId)
+        && isSignedIn()
+        && isValidWalletTransaction(incoming())
+        && (
+          (isAdmin() && (
+            (incoming().type == 'admin_init' && txId == ('admin_init_' + request.auth.uid) && incoming().amount == 1000000 && !exists(/databases/$(database)/documents/walletTransactions/$(txId)))
+            || incoming().type in ['distribution_in', 'distribution_out', 'reward_auto', 'video_purchase']
+          ))
+          ||
+          (incoming().userId == request.auth.uid && incoming().type in ['reward_auto', 'video_purchase'])
+        );
+      allow update, delete: if false;
+    }
+
+    match /rewardConfigs/{configId} {
+      allow get, list: if true;
+      allow create, update: if configId == 'default' && isAdmin() && isValidRewardConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /rewardClaims/{claimId} {
+      allow get: if isValidId(claimId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(claimId)
+        && isSignedIn()
+        && !exists(/databases/$(database)/documents/rewardClaims/$(claimId))
+        && isValidRewardClaim(incoming(), claimId);
+      allow update, delete: if false;
+    }
+
+    match /finalExamAttempts/{attemptId} {
+      allow get: if isValidId(attemptId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(attemptId)
+        && isSignedIn()
+        && incoming().userId == request.auth.uid
+        && isValidFinalExamEligibility(request.auth.uid)
+        && incoming().scoreOutOf20 is number && incoming().scoreOutOf20 >= 0 && incoming().scoreOutOf20 <= 20
+        && incoming().passed == (incoming().scoreOutOf20 >= 15)
+        && incoming().submittedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /certificates/{certId} {
+      allow get: if isValidId(certId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(certId)
+        && isSignedIn()
+        && certId == (request.auth.uid + '_final')
+        && incoming().userId == request.auth.uid
+        && isValidFinalExamEligibility(request.auth.uid)
+        && incoming().scoreOutOf20 is number && incoming().scoreOutOf20 >= 15 && incoming().scoreOutOf20 <= 20
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /userNotifications/{notifId} {
+      allow get: if isValidId(notifId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(notifId) && isSignedIn() && (incoming().userId == request.auth.uid || isAdmin()) && incoming().createdAt == request.time;
+      allow update: if isValidId(notifId) && isOwner(existing().userId) && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notifId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && incoming().adminUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---- Phase 4 Collections ----
+    match /platformSettings/{settingId} {
+      allow get, list: if true;
+      allow create, update: if settingId == 'default' && isAdmin() && incoming().id == 'default' && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /simulationConfigs/{simId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(simId) && isAdmin() && incoming().simId == simId && incoming().updatedAt == request.time;
+      allow delete: if isValidId(simId) && isAdmin();
+    }
+
+    match /translationEntries/{entryId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(entryId) && isAdmin() && incoming().id == entryId && incoming().updatedAt == request.time;
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    match /mediaAssets/{assetId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(assetId) && isAdmin() && incoming().updatedAt == request.time;
+      allow delete: if isValidId(assetId) && isAdmin();
+    }
+  }
+}

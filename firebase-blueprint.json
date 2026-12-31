@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil personnel de l'utilisateur (apprenant ou administrateur). Données privées isolées par utilisateur.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "firstName": { "type": "string", "maxLength": 80 },
+        "lastName": { "type": "string", "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "profession": { "type": "string", "maxLength": 100 },
+        "city": { "type": "string", "maxLength": 100 },
+        "whatsapp": { "type": "string", "maxLength": 30 },
+        "hausaLevel": { "type": "string", "enum": ["debutant", "intermediaire", "avance"] },
+        "role": { "type": "string", "enum": ["APPRENANT", "ADMINISTRATEUR"] },
+        "verified": { "type": "boolean" },
+        "hasAvatar": { "type": "boolean" },
+        "currentLevel": { "type": "number" },
+        "progressPercent": { "type": "number" },
+        "coins": { "type": "number" },
+        "completedLessonsCount": { "type": "number" },
+        "passedLevelExamsCount": { "type": "number" },
+        "completedSimulationsCount": { "type": "number" },
+        "badgesCount": { "type": "number" },
+        "certificatesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "firstName", "lastName", "role", "verified", "hasAvatar", "currentLevel", "progressPercent", "coins", "completedLessonsCount", "passedLevelExamsCount", "completedSimulationsCount", "badgesCount", "certificatesCount", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Préférences individuelles de notification, d'apprentissage, d'affichage et de compte.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "notifLessonReminders": { "type": "boolean" },
+        "notifNewContent": { "type": "boolean" },
+        "notifExamResults": { "type": "boolean" },
+        "autoPlayAudio": { "type": "boolean" },
+        "audioSpeed": { "type": "string", "enum": ["lente", "normale", "rapide"] },
+        "dailyReminderTime": { "type": "string", "maxLength": 5, "pattern": "^[0-2][0-9]:[0-5][0-9]$" },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "textSize": { "type": "string", "enum": ["small", "normal", "large"] },
+        "interfaceLanguage": { "type": "string", "enum": ["fr"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "notifLessonReminders", "notifNewContent", "notifExamResults", "autoPlayAudio", "audioSpeed", "dailyReminderTime", "theme", "textSize", "interfaceLanguage", "updatedAt"]
+    },
+    "UserAvatar": {
+      "title": "UserAvatar",
+      "description": "Image de profil recadrée et compressée isolée du document principal.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photoData": { "type": "string", "maxLength": 350000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "photoData", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Registre serveur des administrateurs autorisés.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "SiteAsset": {
+      "title": "SiteAsset",
+      "description": "Ressource visuelle publique gérée par l'administrateur (photo du fondateur).",
+      "type": "object",
+      "properties": {
+        "assetKey": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photoData": { "type": "string", "maxLength": 350000 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetKey", "photoData", "updatedBy", "updatedAt"]
+    },
+    "ExamConfig": {
+      "title": "ExamConfig",
+      "description": "Seuil de réussite et récompense d'un examen de niveau (modifiable uniquement par l'administrateur).",
+      "type": "object",
+      "properties": {
+        "levelNumber": { "type": "number" },
+        "passingScore": { "type": "number" },
+        "coinReward": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["levelNumber", "passingScore", "coinReward", "updatedAt"]
+    },
+    "CurriculumLessonMeta": {
+      "title": "CurriculumLessonMeta",
+      "description": "Métadonnées de validation linguistique et d'audio d'une leçon (modifiables uniquement par l'administrateur).",
+      "type": "object",
+      "properties": {
+        "lessonId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "levelNumber": { "type": "number" },
+        "order": { "type": "number" },
+        "title": { "type": "string", "maxLength": 180 },
+        "validationStatus": { "type": "string", "enum": ["brouillon", "a_verifier", "valide", "publie"] },
+        "validatorName": { "type": "string", "maxLength": 120 },
+        "validatedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lessonId", "levelNumber", "order", "title", "validationStatus", "updatedAt"]
+    },
+    "LessonProgress": {
+      "title": "LessonProgress",
+      "description": "Progression individuelle d'un apprenant sur une leçon donnée.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "levelNumber": { "type": "number" },
+        "lessonOrder": { "type": "number" },
+        "started": { "type": "boolean" },
+        "completed": { "type": "boolean" },
+        "exercisesDoneCount": { "type": "number" },
+        "bestQuizScoreOutOf20": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "lessonId", "levelNumber", "lessonOrder", "started", "completed", "exercisesDoneCount", "bestQuizScoreOutOf20", "updatedAt"]
+    },
+    "ExerciseAttempt": {
+      "title": "ExerciseAttempt",
+      "description": "Tentative immuable d'exercice interactif enregistrée pour un apprenant.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "levelNumber": { "type": "number" },
+        "exerciseId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "exerciseType": { "type": "string", "maxLength": 40 },
+        "isCorrect": { "type": "boolean" },
+        "submittedAnswer": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "lessonId", "levelNumber", "exerciseId", "exerciseType", "isCorrect", "submittedAnswer", "createdAt"]
+    },
+    "ExamAttempt": {
+      "title": "ExamAttempt",
+      "description": "Tentative immuable d'examen de fin de niveau notée sur 20.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["niveau", "final"] },
+        "levelNumber": { "type": "number" },
+        "scoreOutOf20": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "passingThreshold": { "type": "number" },
+        "passed": { "type": "boolean" },
+        "weakDomains": { "type": "array" },
+        "submittedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "levelNumber", "scoreOutOf20", "correctCount", "totalQuestions", "passingThreshold", "passed", "weakDomains", "submittedAt"]
+    },
+    "LevelUnlock": {
+      "title": "LevelUnlock",
+      "description": "Déblocage vérifié d'un niveau reposant sur une tentative d'examen réussie du niveau précédent.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "levelNumber": { "type": "number" },
+        "unlockAttemptId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "levelNumber", "unlockAttemptId", "unlockedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil privé de chaque utilisateur."
+    },
+    "/userSettings/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Paramètres individuels persistés par utilisateur."
+    },
+    "/userAvatars/{userId}": {
+      "schema": { "$ref": "#/entities/UserAvatar" },
+      "description": "Photo de profil recadrée isolée du document utilisateur."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Liste des administrateurs vérifiés côté serveur."
+    },
+    "/siteAssets/{assetKey}": {
+      "schema": { "$ref": "#/entities/SiteAsset" },
+      "description": "Visuels publics modifiables par l'administrateur."
+    },
+    "/examConfigs/{levelId}": {
+      "schema": { "$ref": "#/entities/ExamConfig" },
+      "description": "Seuils de réussite et récompenses configurables par l'administrateur."
+    },
+    "/curriculumLessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/CurriculumLessonMeta" },
+      "description": "Statuts de validation linguistique et métadonnées des 48 leçons."
+    },
+    "/lessonProgress/{userId}/items/{lessonId}": {
+      "schema": { "$ref": "#/entities/LessonProgress" },
+      "description": "Progression individuelle par leçon pour chaque apprenant."
+    },
+    "/exerciseAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/ExerciseAttempt" },
+      "description": "Historique immuable des exercices interactifs soumis."
+    },
+    "/examAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/ExamAttempt" },
+      "description": "Historique immuable des examens de niveau passés."
+    },
+    "/levelUnlocks/{userId}/levels/{levelId}": {
+      "schema": { "$ref": "#/entities/LevelUnlock" },
+      "description": "Niveaux débloqués par validation de l'examen précédent."
+    }
+  }
+}
